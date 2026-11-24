@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field
-
+from app.tools.registry import RegisteredTool, ToolAccess
 from app.tools.registry import RegisteredTool
 
 
@@ -76,5 +76,6 @@ RETURN_POLICY_TOOL = RegisteredTool[GetReturnPolicyArguments, ReturnPolicyResult
     ),
     arguments_model=GetReturnPolicyArguments,
     handler=get_return_policy,
+    access=ToolAccess.READ_ONLY,
     timeout_seconds=2.0,
 )
