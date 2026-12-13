@@ -1,3 +1,24 @@
+from pathlib import Path
+
+from app.files.documents.factory import (
+    build_default_document_extractor,
+)
+from app.files.tables.factory import (
+    build_default_table_extractor,
+)
+from app.files.tables.analysis import TableAnalyzer
+from app.files.tables.extraction import TableExtractionPolicy
+from app.files.temporary_storage import TemporaryFileStorage
+from app.files.validation import FileValidationPolicy, FileValidator
+from app.services.document_ai_context import (
+    DocumentContextPreparer,
+    TableContextPreparer,
+)
+from app.services.document_ai_service import DocumentAIService
+from app.services.document_content_analyzer import (
+    DocumentContentAnalyzer,
+)
+
 from dataclasses import dataclass
 
 from app.chat_history import SlidingWindowHistory, TokenCounter
@@ -14,6 +35,23 @@ from app.services.tool_loop import BoundedToolLoop
 from app.tools.default_registry import build_default_tool_registry
 from app.tools.execution import ToolExecutor
 
+from app.services.document_ai_context import (
+    DocumentContextPreparer,
+    TableContextPreparer,
+)
+from app.services.document_ai_service import DocumentAIService
+from app.services.document_chunking import (
+    DocumentChunkingPolicy,
+    DocumentChunkPreparer,
+)
+from app.services.document_content_analyzer import (
+    DocumentContentAnalyzer,
+)
+from app.services.large_document_analyzer import (
+    LargeDocumentAnalysisPolicy,
+    LargeDocumentAnalyzer,
+)
+
 
 @dataclass
 class ApplicationContainer:
@@ -28,7 +66,56 @@ class ApplicationContainer:
             self.tool_executor.close()
         finally:
             self.llm_client.close()
+            
+def build_document_ai_service(
+    llm_client: LLMClient,
+    allowed_root: Path,
+) -> DocumentAIService:
+    file_policy = FileValidationPolicy(
+        allowed_root=allowed_root,
+        max_size_bytes=10 * 1_024 * 1_024,
+    )
+    validator = FileValidator(file_policy)
+    storage = TemporaryFileStorage(
+        max_size_bytes=file_policy.max_size_bytes
+    )
 
+    document_extractor = build_default_document_extractor()
+
+    table_policy = TableExtractionPolicy(
+        max_rows=5_000,
+        max_columns=100,
+    )
+    table_extractor = build_default_table_extractor(table_policy)
+    table_analyzer = TableAnalyzer()
+    content_analyzer = DocumentContentAnalyzer(llm_client)
+    document_chunk_preparer = DocumentChunkPreparer(
+        DocumentChunkingPolicy(
+            max_chunk_characters=12_000,
+            max_chunks=8,
+        )
+    )
+    large_document_analyzer = LargeDocumentAnalyzer(
+        content_analyzer=content_analyzer,
+        policy=LargeDocumentAnalysisPolicy(
+            max_reduce_characters=32_000,
+        ),
+    )
+
+    return DocumentAIService(
+        file_policy=file_policy,
+        validator=validator,
+        storage=storage,
+        document_extractor=document_extractor,
+        table_extractor=table_extractor,
+        document_context_preparer=DocumentContextPreparer(),
+        table_context_preparer=TableContextPreparer(
+            table_analyzer
+        ),
+        content_analyzer=content_analyzer,
+        document_chunk_preparer=document_chunk_preparer,
+        large_document_analyzer=large_document_analyzer,
+    )
 
 def build_application(settings: Settings) -> ApplicationContainer:
     llm_client = LLMClient(settings)
