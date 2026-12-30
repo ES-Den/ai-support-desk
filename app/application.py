@@ -52,6 +52,12 @@ from app.services.large_document_analyzer import (
     LargeDocumentAnalyzer,
 )
 
+from app.files.images.preparation import (
+    ImageInputPreparer,
+    ImagePreparationPolicy,
+)
+from app.services.image_content_analyzer import ImageContentAnalyzer
+
 
 @dataclass
 class ApplicationContainer:
@@ -101,7 +107,14 @@ def build_document_ai_service(
             max_reduce_characters=32_000,
         ),
     )
-
+    image_preparer = ImageInputPreparer(
+        ImagePreparationPolicy(
+            max_images=4,
+            max_pixels=25_000_000,
+            max_side=2_048,
+        )
+    )
+    image_analyzer = ImageContentAnalyzer(llm_client)
     return DocumentAIService(
         file_policy=file_policy,
         validator=validator,
@@ -115,6 +128,8 @@ def build_document_ai_service(
         content_analyzer=content_analyzer,
         document_chunk_preparer=document_chunk_preparer,
         large_document_analyzer=large_document_analyzer,
+        image_preparer=image_preparer,
+        image_analyzer=image_analyzer,
     )
 
 def build_application(settings: Settings) -> ApplicationContainer:
