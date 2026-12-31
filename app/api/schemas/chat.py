@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field
-
+from typing import Literal
 from app.api.schemas.common import TokenUsageResponse
 
 
@@ -9,9 +9,23 @@ class ChatReplyRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
-    session_id: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=10_000)
 
+class ChatSessionCreatedResponse(BaseModel):
+    session_id: str
+
+
+class ChatHistoryMessageResponse(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatSessionResponse(BaseModel):
+    session_id: str
+    messages: list[ChatHistoryMessageResponse]
+    history_messages: int = Field(ge=0)
+    has_summary: bool
+    pending_confirmation: bool
 
 class ChatReplyResponse(BaseModel):
     text: str
@@ -26,3 +40,10 @@ class ChatReplyResponse(BaseModel):
     tool_names: list[str]
     summary_updated: bool
     has_summary: bool
+    requires_confirmation: bool
+
+class ToolActionResponse(BaseModel):
+    text: str
+    tool_name: str
+    status: str
+    error_code: str | None
