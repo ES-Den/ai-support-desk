@@ -58,28 +58,39 @@ from app.files.images.preparation import (
 )
 from app.services.image_content_analyzer import ImageContentAnalyzer
 
+from tempfile import TemporaryDirectory
+
+from app.files.upload_storage import UploadedFileStorage
+
 
 @dataclass
 class ApplicationContainer:
     settings: Settings
     chat_service: ChatService
     request_analyzer: SupportRequestAnalyzer
+    document_ai_service: DocumentAIService
+    upload_storage: UploadedFileStorage
     llm_client: LLMClient
     tool_executor: ToolExecutor
+    upload_runtime: TemporaryDirectory[str]
 
     def close(self) -> None:
         try:
             self.tool_executor.close()
         finally:
-            self.llm_client.close()
+            try:
+                self.llm_client.close()
+            finally:
+                self.upload_runtime.cleanup()
             
 def build_document_ai_service(
     llm_client: LLMClient,
     allowed_root: Path,
+    max_size_bytes: int = 10 * 1_024 * 1_024,
 ) -> DocumentAIService:
     file_policy = FileValidationPolicy(
         allowed_root=allowed_root,
-        max_size_bytes=10 * 1_024 * 1_024,
+        max_size_bytes=max_size_bytes,
     )
     validator = FileValidator(file_policy)
     storage = TemporaryFileStorage(
@@ -135,6 +146,21 @@ def build_document_ai_service(
 def build_application(settings: Settings) -> ApplicationContainer:
     llm_client = LLMClient(settings)
 
+    upload_runtime = TemporaryDirectory(
+        prefix="ai-support-api-"
+    )
+    upload_root = Path(upload_runtime.name)
+
+    upload_storage = UploadedFileStorage(
+        root=upload_root,
+        max_size_bytes=settings.file_max_size_bytes,
+    )
+    document_ai_service = build_document_ai_service(
+        llm_client=llm_client,
+        allowed_root=upload_root,
+        max_size_bytes=settings.file_max_size_bytes,
+    )
+
     tool_registry = build_default_tool_registry()
     tool_executor = ToolExecutor(tool_registry)
     tool_loop = BoundedToolLoop(
@@ -162,6 +188,9 @@ def build_application(settings: Settings) -> ApplicationContainer:
         settings=settings,
         chat_service=chat_service,
         request_analyzer=request_analyzer,
+        document_ai_service=document_ai_service,
+        upload_storage=upload_storage,
         llm_client=llm_client,
         tool_executor=tool_executor,
+        upload_runtime=upload_runtime,
     )

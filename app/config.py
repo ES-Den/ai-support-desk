@@ -72,3 +72,8 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
         extra="ignore",
     )
+    file_max_size_bytes: int = Field(
+        default=10 * 1_024 * 1_024,
+        gt=0,
+        validation_alias="FILE_MAX_SIZE_BYTES",
+    )
